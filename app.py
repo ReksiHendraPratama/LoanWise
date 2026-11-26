@@ -948,19 +948,253 @@ elif selected_page == "Explainability":
             )
 
 
+
 elif selected_page == "Batch Prediction":
 
     st.title("Batch Prediction")
 
-    st.write(
-        "Upload a CSV file to generate predictions "
-        "for multiple records."
+    st.markdown(
+        "Upload a CSV file containing applicant records "
+        "to generate predictions using CatBoost."
     )
 
-    st.info(
-        "CSV upload and downloadable prediction results "
-        "will be implemented in the next stage."
+    st.markdown("---")
+
+    if not model_status:
+        st.error("CatBoost model is not available.")
+        st.stop()
+
+    # REQUIRED FEATURES
+    required_columns = metadata["feature_columns"]
+
+    # DOWNLOAD CSV TEMPLATE
+    st.subheader("1. Download CSV Template")
+
+    template_data = {
+        "person_age": [25],
+        "person_income": [50000],
+        "person_home_ownership": ["RENT"],
+        "person_emp_length": [3],
+        "loan_intent": ["PERSONAL"],
+        "loan_grade": ["B"],
+        "loan_amnt": [10000],
+        "loan_int_rate": [10.0],
+        "loan_percent_income": [0.20],
+        "cb_person_default_on_file": ["N"],
+        "cb_person_cred_hist_length": [4]
+    }
+
+    template_df = pd.DataFrame(
+        template_data,
+        columns=required_columns
     )
+
+    st.download_button(
+        label="Download CSV Template",
+        data=template_df.to_csv(index=False),
+        file_name="loanwise_template.csv",
+        mime="text/csv",
+        use_container_width=True
+    )
+
+    st.caption(
+        "Use the template to ensure that your CSV "
+        "contains all required feature columns."
+    )
+
+    st.markdown("---")
+
+    # UPLOAD CSV
+    st.subheader("2. Upload Applicant Data")
+
+    uploaded_file = st.file_uploader(
+        "Choose a CSV file",
+        type=["csv"]
+    )
+
+    if uploaded_file is not None:
+
+        try:
+
+            batch_df = pd.read_csv(uploaded_file)
+
+            st.success("CSV uploaded successfully!")
+
+            st.markdown("### Uploaded Data Preview")
+
+            st.dataframe(
+                batch_df.head(10),
+                use_container_width=True
+            )
+
+            st.write(
+                f"Total records: **{len(batch_df):,}**"
+            )
+
+            # VALIDATE COLUMNS
+            missing_columns = [
+                col for col in required_columns
+                if col not in batch_df.columns
+            ]
+
+            if missing_columns:
+
+                st.error(
+                    "Missing required columns: "
+                    + ", ".join(missing_columns)
+                )
+
+            elif len(batch_df) == 0:
+
+                st.error("The uploaded CSV is empty.")
+
+            else:
+
+                # KEEP ORIGINAL DATA
+                prediction_input = batch_df[
+                    required_columns
+                ].copy()
+
+                # NUMERIC CONVERSION
+                for col in metadata["numerical_features"]:
+
+                    prediction_input[col] = pd.to_numeric(
+                        prediction_input[col],
+                        errors="coerce"
+                    )
+
+                # CATEGORICAL CONVERSION
+                for col in metadata["categorical_features"]:
+
+                    prediction_input[col] = (
+                        prediction_input[col]
+                        .fillna("nan")
+                        .astype(str)
+                    )
+
+                # APPLY TRAINING CLEANING RULES
+                prediction_input.loc[
+                    prediction_input["person_age"] > 100,
+                    "person_age"
+                ] = float("nan")
+
+                prediction_input.loc[
+                    prediction_input["person_emp_length"] > 50,
+                    "person_emp_length"
+                ] = float("nan")
+
+                st.markdown("---")
+
+                # RUN BATCH PREDICTION
+                if st.button(
+                    "Run Batch Prediction",
+                    use_container_width=True
+                ):
+
+                    try:
+
+                        with st.spinner(
+                            "Processing applicant records..."
+                        ):
+
+                            probabilities = (
+                                model.predict_proba(
+                                    prediction_input
+                                )
+                            )
+
+                            threshold = metadata["threshold"]
+
+                            predicted_classes = (
+                                probabilities[:, 1] >= threshold
+                            ).astype(int)
+
+                            results_df = batch_df.copy()
+
+                            results_df["predicted_class"] = (
+                                predicted_classes
+                            )
+
+                            results_df["class_0_probability"] = (
+                                probabilities[:, 0]
+                            )
+
+                            results_df["class_1_probability"] = (
+                                probabilities[:, 1]
+                            )
+
+                            results_df["threshold"] = threshold
+
+                        st.session_state[
+                            "batch_prediction_results"
+                        ] = results_df
+
+                        st.success(
+                            "Batch prediction completed successfully!"
+                        )
+
+                    except Exception as e:
+
+                        st.error(
+                            f"Batch prediction failed: {str(e)}"
+                        )
+
+                # DISPLAY RESULTS
+                if "batch_prediction_results" in st.session_state:
+
+                    results_df = st.session_state[
+                        "batch_prediction_results"
+                    ]
+
+                    st.markdown("---")
+
+                    st.subheader("3. Prediction Results")
+
+                    col1, col2, col3 = st.columns(3)
+
+                    col1.metric(
+                        "Total Records",
+                        f"{len(results_df):,}"
+                    )
+
+                    col2.metric(
+                        "Class 0",
+                        f"{(results_df['predicted_class'] == 0).sum():,}"
+                    )
+
+                    col3.metric(
+                        "Class 1",
+                        f"{(results_df['predicted_class'] == 1).sum():,}"
+                    )
+
+                    st.dataframe(
+                        results_df.head(20),
+                        use_container_width=True
+                    )
+
+                    st.markdown("---")
+
+                    # DOWNLOAD RESULTS
+                    st.subheader("4. Download Results")
+
+                    csv_results = results_df.to_csv(
+                        index=False
+                    ).encode("utf-8")
+
+                    st.download_button(
+                        label="Download Prediction Results",
+                        data=csv_results,
+                        file_name="loanwise_predictions.csv",
+                        mime="text/csv",
+                        use_container_width=True
+                    )
+
+                    st.caption(
+                        "Predictions are educational outputs. "
+                        "Class 0 and Class 1 do not represent "
+                        "verified real-world loan decisions."
+                    )
+
 
 
 # ==========================================
