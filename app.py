@@ -332,19 +332,239 @@ if selected_page == "Overview":
 # 7. OTHER PAGE PLACEHOLDERS
 # ==========================================
 
+
 elif selected_page == "Prediction":
 
     st.title("Loan Prediction")
 
-    st.write(
-        "Predict a classification result using the "
-        "trained CatBoost model."
+    st.markdown(
+        "Enter applicant information to generate "
+        "a prediction using the trained CatBoost model."
     )
 
-    st.info(
-        "The prediction form will be implemented "
-        "in the next development stage."
-    )
+    st.markdown("---")
+
+    if not model_status:
+        st.error("CatBoost model is not available.")
+        st.stop()
+
+    st.subheader("Applicant Information")
+
+    with st.form("loan_prediction_form"):
+
+        # PERSONAL INFORMATION
+        st.markdown("### 1. Personal Information")
+
+        col1, col2, col3 = st.columns(3)
+
+        with col1:
+            person_age = st.number_input(
+                "Age",
+                min_value=18,
+                max_value=100,
+                value=25,
+                step=1
+            )
+
+        with col2:
+            person_income = st.number_input(
+                "Annual Income ($)",
+                min_value=0,
+                value=50000,
+                step=1000
+            )
+
+        with col3:
+            person_emp_length = st.number_input(
+                "Employment Length (Years)",
+                min_value=0.0,
+                max_value=50.0,
+                value=3.0,
+                step=0.5
+            )
+
+        st.markdown("---")
+
+        # LOAN INFORMATION
+        st.markdown("### 2. Loan Information")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            person_home_ownership = st.selectbox(
+                "Home Ownership",
+                ["RENT", "MORTGAGE", "OWN", "OTHER"]
+            )
+
+            loan_intent = st.selectbox(
+                "Loan Intent",
+                [
+                    "PERSONAL",
+                    "EDUCATION",
+                    "MEDICAL",
+                    "VENTURE",
+                    "HOMEIMPROVEMENT",
+                    "DEBTCONSOLIDATION"
+                ]
+            )
+
+            loan_grade = st.selectbox(
+                "Loan Grade",
+                ["A", "B", "C", "D", "E", "F", "G"]
+            )
+
+        with col2:
+            loan_amnt = st.number_input(
+                "Loan Amount ($)",
+                min_value=500,
+                max_value=35000,
+                value=10000,
+                step=500
+            )
+
+            loan_int_rate = st.number_input(
+                "Interest Rate (%)",
+                min_value=0.0,
+                max_value=30.0,
+                value=10.0,
+                step=0.1
+            )
+
+            loan_percent_income = st.number_input(
+                "Loan-to-Income Ratio",
+                min_value=0.0,
+                max_value=1.0,
+                value=0.20,
+                step=0.01,
+                format="%.2f"
+            )
+
+        st.markdown("---")
+
+        # CREDIT HISTORY
+        st.markdown("### 3. Credit History")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            cb_person_default_on_file = st.selectbox(
+                "Previous Default on File",
+                ["N", "Y"]
+            )
+
+        with col2:
+            cb_person_cred_hist_length = st.number_input(
+                "Credit History Length (Years)",
+                min_value=2,
+                max_value=30,
+                value=4,
+                step=1
+            )
+
+        st.markdown("---")
+
+        submitted = st.form_submit_button(
+            "Predict Loan Class",
+            use_container_width=True
+        )
+
+    # PREDICTION PROCESS
+    if submitted:
+
+        input_data = {
+            "person_age": person_age,
+            "person_income": person_income,
+            "person_home_ownership": person_home_ownership,
+            "person_emp_length": person_emp_length,
+            "loan_intent": loan_intent,
+            "loan_grade": loan_grade,
+            "loan_amnt": loan_amnt,
+            "loan_int_rate": loan_int_rate,
+            "loan_percent_income": loan_percent_income,
+            "cb_person_default_on_file": cb_person_default_on_file,
+            "cb_person_cred_hist_length": cb_person_cred_hist_length
+        }
+
+        # Apply the same cleaning rules as training
+        if person_age > 100:
+            input_data["person_age"] = float("nan")
+
+        if person_emp_length > 50:
+            input_data["person_emp_length"] = float("nan")
+
+        # Follow the exact training feature order
+        input_df = pd.DataFrame(
+            [input_data],
+            columns=metadata["feature_columns"]
+        )
+
+        try:
+            probabilities = model.predict_proba(input_df)[0]
+
+            class_0_probability = float(probabilities[0])
+            class_1_probability = float(probabilities[1])
+
+            threshold = metadata["threshold"]
+
+            predicted_class = (
+                1 if class_1_probability >= threshold else 0
+            )
+
+            st.markdown("---")
+            st.subheader("Prediction Result")
+
+            result_col, probability_col = st.columns(2)
+
+            with result_col:
+                st.metric(
+                    "Predicted Class",
+                    f"Class {predicted_class}"
+                )
+
+            with probability_col:
+                st.metric(
+                    "Class 1 Probability",
+                    f"{class_1_probability * 100:.2f}%"
+                )
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                st.metric(
+                    "Class 0 Probability",
+                    f"{class_0_probability * 100:.2f}%"
+                )
+
+            with col2:
+                st.metric(
+                    "Decision Threshold",
+                    f"{threshold:.2f}"
+                )
+
+            st.markdown("### Prediction Probabilities")
+
+            st.progress(class_0_probability)
+
+            st.caption(
+                f"Class 0: {class_0_probability * 100:.2f}%"
+            )
+
+            st.progress(class_1_probability)
+
+            st.caption(
+                f"Class 1: {class_1_probability * 100:.2f}%"
+            )
+
+            st.warning(
+                "Class 0 and Class 1 are neutral labels. "
+                "Their real-world meanings have not yet "
+                "been independently verified. "
+                "This result is for educational purposes only."
+            )
+
+        except Exception as e:
+            st.error(f"Prediction failed: {str(e)}")
+
 
 
 elif selected_page == "Model Performance":
