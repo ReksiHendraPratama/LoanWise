@@ -1194,7 +1194,10 @@ elif selected_page == "Batch Prediction":
                         "Class 0 and Class 1 do not represent "
                         "verified real-world loan decisions."
                     )
-
+        except Exception as e:
+            st.error(
+                f"Unable to read CSV: {str(e)}"
+            )
 
 
 # ==========================================
