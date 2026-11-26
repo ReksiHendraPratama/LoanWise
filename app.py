@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from catboost import CatBoostClassifier
+from catboost import CatBoostClassifier, Pool
 
 
 # ==========================================
@@ -497,6 +497,8 @@ elif selected_page == "Prediction":
             [input_data],
             columns=metadata["feature_columns"]
         )
+        
+        st.session_state["last_prediction_input"] = input_df.copy()
 
         try:
             probabilities = model.predict_proba(input_df)[0]
@@ -509,6 +511,7 @@ elif selected_page == "Prediction":
             predicted_class = (
                 1 if class_1_probability >= threshold else 0
             )
+            st.session_state["last_predicted_class"] = predicted_class
 
             st.markdown("---")
             st.subheader("Prediction Result")
@@ -725,19 +728,224 @@ elif selected_page == "Model Performance":
 
 
 
+
 elif selected_page == "Explainability":
 
     st.title("Explainable AI")
 
-    st.write(
-        "Understand how individual features contribute "
-        "to model predictions."
+    st.markdown(
+        "Understand how CatBoost uses applicant features "
+        "to generate its predictions."
     )
 
-    st.info(
-        "SHAP feature importance and individual "
-        "prediction explanations will be implemented here."
+    st.markdown("---")
+
+    if not model_status:
+        st.error("CatBoost model is not available.")
+        st.stop()
+
+    # ======================================
+    # GLOBAL FEATURE IMPORTANCE
+    # ======================================
+
+    st.subheader("Global Feature Importance")
+
+    st.write(
+        "This chart shows the relative importance "
+        "of features across the trained CatBoost model."
     )
+
+    importance_values = model.get_feature_importance(
+        type="FeatureImportance"
+    )
+
+    importance_df = pd.DataFrame({
+        "Feature": metadata["feature_columns"],
+        "Importance": importance_values
+    }).sort_values(
+        "Importance",
+        ascending=True
+    )
+
+    fig_importance = px.bar(
+        importance_df,
+        x="Importance",
+        y="Feature",
+        orientation="h",
+        color="Importance",
+        color_continuous_scale="Blues"
+    )
+
+    fig_importance.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="#0B1120",
+        plot_bgcolor="#0B1120",
+        font_color="#E2E8F0",
+        coloraxis_showscale=False,
+        yaxis_title="",
+        xaxis_title="Feature Importance"
+    )
+
+    st.plotly_chart(
+        fig_importance,
+        use_container_width=True
+    )
+
+    st.caption(
+        "Feature importance represents the model's "
+        "relative feature importance. It does not "
+        "indicate causation or the direction of influence."
+    )
+
+    st.markdown("---")
+
+    # ======================================
+    # INDIVIDUAL SHAP EXPLANATION
+    # ======================================
+
+    st.subheader("Individual Prediction Explanation")
+
+    st.write(
+        "SHAP values explain how each feature contributes "
+        "to an individual prediction."
+    )
+
+    if "last_prediction_input" not in st.session_state:
+
+        st.warning(
+            "No prediction data found. "
+            "Please make a prediction first on the "
+            "Prediction page."
+        )
+
+    else:
+
+        input_df = st.session_state[
+            "last_prediction_input"
+        ]
+
+        try:
+
+            shap_pool = Pool(
+                data=input_df,
+                cat_features=metadata["categorical_features"]
+            )
+
+            shap_values = model.get_feature_importance(
+                data=shap_pool,
+                type="ShapValues"
+            )
+
+            feature_contributions = shap_values[0][:-1]
+
+            expected_value = shap_values[0][-1]
+
+            shap_df = pd.DataFrame({
+                "Feature": metadata["feature_columns"],
+                "SHAP Value": feature_contributions
+            })
+
+            shap_df["Absolute SHAP"] = (
+                shap_df["SHAP Value"].abs()
+            )
+
+            shap_df = shap_df.sort_values(
+                "Absolute SHAP",
+                ascending=True
+            )
+
+            # SHAP CONTRIBUTION CHART
+
+            st.markdown("### Feature Contributions")
+
+            fig_shap = px.bar(
+                shap_df,
+                x="SHAP Value",
+                y="Feature",
+                orientation="h",
+                color="SHAP Value",
+                color_continuous_scale=[
+                    "#3B82F6",
+                    "#94A3B8",
+                    "#F59E0B"
+                ],
+                color_continuous_midpoint=0
+            )
+
+            fig_shap.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="#0B1120",
+                plot_bgcolor="#0B1120",
+                font_color="#E2E8F0",
+                coloraxis_showscale=False,
+                xaxis_title="SHAP Contribution",
+                yaxis_title=""
+            )
+
+            fig_shap.add_vline(
+                x=0,
+                line_dash="dash",
+                line_color="white"
+            )
+
+            st.plotly_chart(
+                fig_shap,
+                use_container_width=True
+            )
+
+            # TOP CONTRIBUTING FEATURES
+
+            st.markdown("### Top Contributing Features")
+
+            top_features = shap_df.sort_values(
+                "Absolute SHAP",
+                ascending=False
+            ).head(5).sort_values(
+                "Absolute SHAP",
+                ascending=True
+            )
+
+            for _, row in top_features.iterrows():
+
+                direction = (
+                    "Positive contribution"
+                    if row["SHAP Value"] > 0
+                    else "Negative contribution"
+                )
+
+                st.write(
+                    f"**{row['Feature']}**: "
+                    f"{row['SHAP Value']:.4f} "
+                    f"({direction})"
+                )
+
+            st.markdown("---")
+
+            st.markdown("### SHAP Base Value")
+
+            st.metric(
+                "Expected Model Output (Log Odds)",
+                f"{expected_value:.4f}"
+            )
+
+            st.metric(
+                "Model Output (Log Odds)",
+                f"{shap_values[0][-1] + feature_contributions.sum():.4f}"
+            )
+
+            st.info(
+                "Positive SHAP values increase the model's "
+                "output toward Class 1, while negative SHAP "
+                "values decrease it. These are contributions "
+                "to the model output in log-odds space, "
+                "not causal effects."
+            )
+
+        except Exception as e:
+
+            st.error(
+                f"Unable to calculate SHAP values: {str(e)}"
+            )
 
 
 elif selected_page == "Batch Prediction":
