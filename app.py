@@ -567,19 +567,162 @@ elif selected_page == "Prediction":
 
 
 
+
 elif selected_page == "Model Performance":
 
     st.title("Model Performance")
 
+    st.markdown(
+        "Evaluation results of the trained CatBoost "
+        "classification model."
+    )
+
+    st.markdown("---")
+
+    # PERFORMANCE METRICS
+    st.subheader("Evaluation Metrics")
+
+    col1, col2, col3, col4, col5 = st.columns(5)
+
+    metrics = {
+        "Accuracy": 0.928,
+        "Precision": 0.711,
+        "Recall": 0.837,
+        "F1-Score": 0.769,
+        "ROC-AUC": 0.958
+    }
+
+    columns = [col1, col2, col3, col4, col5]
+
+    for column, (name, value) in zip(
+        columns, metrics.items()
+    ):
+        column.metric(name, f"{value * 100:.1f}%")
+
+    st.markdown("---")
+
+    # METRICS CHART
+    st.subheader("Performance Overview")
+
+    metrics_df = pd.DataFrame({
+        "Metric": list(metrics.keys()),
+        "Score": list(metrics.values())
+    })
+
+    fig_metrics = px.bar(
+        metrics_df,
+        x="Metric",
+        y="Score",
+        text=metrics_df["Score"].apply(
+            lambda x: f"{x * 100:.1f}%"
+        ),
+        color="Score",
+        color_continuous_scale="Blues",
+        range_y=[0, 1]
+    )
+
+    fig_metrics.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="#0B1120",
+        plot_bgcolor="#0B1120",
+        font_color="#E2E8F0",
+        showlegend=False,
+        yaxis_title="Score",
+        xaxis_title=""
+    )
+
+    st.plotly_chart(
+        fig_metrics,
+        use_container_width=True
+    )
+
+    st.markdown("---")
+
+    # CONFUSION MATRIX
+    st.subheader("Confusion Matrix")
+
+    confusion_matrix = [
+        [9490, 569],
+        [272, 1398]
+    ]
+
+    fig_cm = px.imshow(
+        confusion_matrix,
+        text_auto=True,
+        x=["Predicted Class 0", "Predicted Class 1"],
+        y=["Actual Class 0", "Actual Class 1"],
+        color_continuous_scale="Blues",
+        aspect="auto"
+    )
+
+    fig_cm.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="#0B1120",
+        plot_bgcolor="#0B1120",
+        font_color="#E2E8F0",
+        coloraxis_showscale=False
+    )
+
+    st.plotly_chart(
+        fig_cm,
+        use_container_width=True
+    )
+
+    st.markdown("---")
+
+    # CLASSIFICATION REPORT
+    st.subheader("Classification Report")
+
+    report_df = pd.DataFrame({
+        "Class": ["Class 0", "Class 1"],
+        "Precision": [0.97, 0.71],
+        "Recall": [0.94, 0.84],
+        "F1-Score": [0.96, 0.77],
+        "Support": [10059, 1670]
+    })
+
+    st.dataframe(
+        report_df,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.markdown("---")
+
+    # INTERPRETATION
+    st.subheader("Performance Interpretation")
+
     st.write(
-        "Evaluate the performance of the trained "
-        "CatBoost classification model."
+        """
+        **1. Accuracy**
+
+        CatBoost achieved 92.8% accuracy on the
+        validation dataset.
+
+        **2. Precision**
+
+        The model achieved 71.1% precision for
+        Class 1 predictions.
+
+        **3. Recall**
+
+        The model achieved 83.7% recall for Class 1,
+        indicating that it identified a large proportion
+        of actual Class 1 observations.
+
+        **4. ROC-AUC**
+
+        The ROC-AUC score of 95.8% indicates strong
+        discrimination between the two target classes.
+        """
     )
 
     st.info(
-        "Performance metrics, confusion matrix, "
-        "and ROC curve will be added here."
+        "All metrics are based on the validation dataset. "
+        "Class 0 and Class 1 are neutral labels because "
+        "their real-world meanings have not been verified."
     )
+
 
 
 elif selected_page == "Explainability":
